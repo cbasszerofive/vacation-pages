@@ -103,14 +103,19 @@ export async function extractWithClaude({ system, prompt, apiKey, model = "claud
   return parseJsonLoose(data?.content?.[0]?.text || "");
 }
 
-/** Where the page keeps the user's own Anthropic key, when they supply one. */
+/**
+ * Where the page keeps the user's own Anthropic key, when they supply one.
+ *
+ * The key lives only in this browser. It must never come from the build
+ * (a VITE_ variable), because Vite writes those into the public JavaScript.
+ */
 export const API_KEY_STORAGE = "anthropic_api_key";
 
 export function loadApiKey() {
   try {
-    return localStorage.getItem(API_KEY_STORAGE) || import.meta.env.VITE_ANTHROPIC_API_KEY || "";
+    return localStorage.getItem(API_KEY_STORAGE) || "";
   } catch {
-    return import.meta.env.VITE_ANTHROPIC_API_KEY || "";
+    return "";
   }
 }
 

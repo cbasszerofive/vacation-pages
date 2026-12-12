@@ -243,10 +243,44 @@ function saveAdditions(additions) {
   try { localStorage.setItem(ADDITIONS_KEY, JSON.stringify(additions)); } catch { /* ignore */ }
 }
 
+/**
+ * The shared file plus anything saved on this device that it doesn't have yet
+ * (added without a GitHub token, or when the push failed). Replacing local
+ * additions with the shared file would silently drop those.
+ */
+function mergeAdditions(shared, local) {
+  const key = e => `${e.name}|${e.address}`;
+  const merge = (fromShared = [], fromLocal = []) => {
+    const seen = new Set(fromShared.map(key));
+    return [...fromShared, ...fromLocal.filter(e => !seen.has(key(e)))];
+  };
+  return {
+    places: merge(shared.places, local.places),
+    restaurants: merge(shared.restaurants, local.restaurants),
+  };
+}
+
 const GH_REPO = "cbasszerofive/vacation-pages";
 const GH_ADDITIONS_PATH = "public/additions.json";
 const GH_RAW_URL = `https://raw.githubusercontent.com/${GH_REPO}/main/${GH_ADDITIONS_PATH}`;
-const GH_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || "";
+
+/**
+ * A GitHub token that can write this repo, kept only in this browser. It must
+ * never come from the build (a VITE_ variable): Vite writes those into the
+ * public JavaScript, where every visitor could read it.
+ */
+const GH_TOKEN_STORAGE = "github_token";
+
+function loadGithubToken() {
+  try { return localStorage.getItem(GH_TOKEN_STORAGE) || ""; }
+  catch { return ""; }
+}
+function saveGithubToken(value) {
+  try {
+    if (value) localStorage.setItem(GH_TOKEN_STORAGE, value);
+    else localStorage.removeItem(GH_TOKEN_STORAGE);
+  } catch { /* ignore */ }
+}
 
 async function fetchSharedAdditions() {
   try {
@@ -259,17 +293,18 @@ async function fetchSharedAdditions() {
 }
 
 async function pushSharedAdditions(additions) {
-  if (!GH_TOKEN) return;
+  const token = loadGithubToken();
+  if (!token) return;
   const apiUrl = `https://api.github.com/repos/${GH_REPO}/contents/${GH_ADDITIONS_PATH}`;
   const getRes = await fetch(apiUrl, {
-    headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json" },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
   });
   const { sha } = await getRes.json();
   const content = btoa(unescape(encodeURIComponent(JSON.stringify(additions, null, 2))));
   await fetch(apiUrl, {
     method: "PUT",
     headers: {
-      Authorization: `Bearer ${GH_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
       "Content-Type": "application/json",
     },
@@ -301,10 +336,16 @@ function AddPlaceModal({ onClose, onAdd }) {
   const [draft, setDraft] = useState(null);
   const [apiKey, setApiKey] = useState(loadApiKey);
   const [showKey, setShowKey] = useState(false);
+  const [ghToken, setGhToken] = useState(loadGithubToken);
 
   const saveKey = v => {
     setApiKey(v);
     saveApiKey(v);
+  };
+
+  const saveGhToken = v => {
+    setGhToken(v);
+    saveGithubToken(v.trim());
   };
 
   const update = (field, value) => setDraft(d => ({ ...d, [field]: value }));
@@ -489,6 +530,16 @@ function AddPlaceModal({ onClose, onAdd }) {
               ))}
             </div>
 
+            {/* Always shown, so a wrong or expired token can be replaced or cleared. */}
+            <div style={{ marginTop: 14 }}>
+              <span style={labelStyle}>GitHub token (stored only in this browser)</span>
+              <input type="password" placeholder="Optional" value={ghToken} onChange={e => saveGhToken(e.target.value)}
+                style={{ ...fieldStyle, background: "#fff" }} />
+              <div style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
+                Needed to share this place with everyone. Without it, the place is saved on this device only.
+              </div>
+            </div>
+
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
               <button onClick={onClose}
                 style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "1.5px solid #e0e0e0", background: "#fff", color: "#666", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
@@ -526,9 +577,10 @@ export default function TripPlanner() {
   useEffect(() => {
     fetchSharedAdditions().then(shared => {
       if (!shared) return;
-      saveAdditions(shared);
-      setPlaces([...INITIAL_PLACES, ...shared.places].sort((a, b) => a.minutes - b.minutes));
-      setRestaurants([...INITIAL_RESTAURANTS, ...shared.restaurants].sort((a, b) => a.minutes - b.minutes));
+      const merged = mergeAdditions(shared, loadAdditions());
+      saveAdditions(merged);
+      setPlaces([...INITIAL_PLACES, ...merged.places].sort((a, b) => a.minutes - b.minutes));
+      setRestaurants([...INITIAL_RESTAURANTS, ...merged.restaurants].sort((a, b) => a.minutes - b.minutes));
     });
   }, []);
 
