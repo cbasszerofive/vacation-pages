@@ -104,13 +104,18 @@ The two pages store what you add in different places, for historical reasons:
 
 | Page | Where additions go |
 | --- | --- |
-| Three Oaks planner | `public/additions.json`, committed via the GitHub API using `VITE_GITHUB_TOKEN` |
+| Three Oaks planner | `public/additions.json`, committed via the GitHub API with a token typed into the Add form and kept in `localStorage`; without one, `localStorage` only |
 | Bucket list | Firestore when signed in (shared), otherwise `localStorage` |
 
-The bucket list deliberately does not use the GitHub-token route. That token
-ships in the JavaScript bundle and can write to the repository, which is a lot
-of authority to hand every visitor; the Firestore path is scoped by
-`firestore.rules` to the two accounts on the allowlist.
+The bucket list deliberately does not use the GitHub-token route; the
+Firestore path is scoped by `firestore.rules` to the two accounts on the
+allowlist.
+
+Never give the build an API key or access token as a `VITE_` variable. Vite
+writes every `VITE_` variable into the public JavaScript, so anyone who loads
+the site can read it. The Anthropic key and the GitHub token are typed into the
+page and kept in that browser's `localStorage` instead, and the deploy workflow
+refuses to publish a build that contains anything shaped like either one.
 
 Adding a place needs no API key if you fill the form in yourself — the key is
 only used to pre-fill fields from a link.

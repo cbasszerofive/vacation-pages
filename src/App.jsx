@@ -246,7 +246,24 @@ function saveAdditions(additions) {
 const GH_REPO = "cbasszerofive/vacation-pages";
 const GH_ADDITIONS_PATH = "public/additions.json";
 const GH_RAW_URL = `https://raw.githubusercontent.com/${GH_REPO}/main/${GH_ADDITIONS_PATH}`;
-const GH_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || "";
+
+/**
+ * A GitHub token that can write this repo, kept only in this browser. It must
+ * never come from the build (a VITE_ variable): Vite writes those into the
+ * public JavaScript, where every visitor could read it.
+ */
+const GH_TOKEN_STORAGE = "github_token";
+
+function loadGithubToken() {
+  try { return localStorage.getItem(GH_TOKEN_STORAGE) || ""; }
+  catch { return ""; }
+}
+function saveGithubToken(value) {
+  try {
+    if (value) localStorage.setItem(GH_TOKEN_STORAGE, value);
+    else localStorage.removeItem(GH_TOKEN_STORAGE);
+  } catch { /* ignore */ }
+}
 
 async function fetchSharedAdditions() {
   try {
@@ -259,17 +276,18 @@ async function fetchSharedAdditions() {
 }
 
 async function pushSharedAdditions(additions) {
-  if (!GH_TOKEN) return;
+  const token = loadGithubToken();
+  if (!token) return;
   const apiUrl = `https://api.github.com/repos/${GH_REPO}/contents/${GH_ADDITIONS_PATH}`;
   const getRes = await fetch(apiUrl, {
-    headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json" },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
   });
   const { sha } = await getRes.json();
   const content = btoa(unescape(encodeURIComponent(JSON.stringify(additions, null, 2))));
   await fetch(apiUrl, {
     method: "PUT",
     headers: {
-      Authorization: `Bearer ${GH_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
       "Content-Type": "application/json",
     },
@@ -301,10 +319,18 @@ function AddPlaceModal({ onClose, onAdd }) {
   const [draft, setDraft] = useState(null);
   const [apiKey, setApiKey] = useState(loadApiKey);
   const [showKey, setShowKey] = useState(false);
+  const [ghToken, setGhToken] = useState(loadGithubToken);
+  // Decided once when the form opens, so the field doesn't vanish mid-typing.
+  const [askGhToken] = useState(() => !loadGithubToken());
 
   const saveKey = v => {
     setApiKey(v);
     saveApiKey(v);
+  };
+
+  const saveGhToken = v => {
+    setGhToken(v);
+    saveGithubToken(v.trim());
   };
 
   const update = (field, value) => setDraft(d => ({ ...d, [field]: value }));
@@ -488,6 +514,17 @@ function AddPlaceModal({ onClose, onAdd }) {
                 </button>
               ))}
             </div>
+
+            {askGhToken && (
+              <div style={{ marginTop: 14 }}>
+                <span style={labelStyle}>GitHub token (stored only in this browser)</span>
+                <input type="password" placeholder="Optional" value={ghToken} onChange={e => saveGhToken(e.target.value)}
+                  style={{ ...fieldStyle, background: "#fff" }} />
+                <div style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
+                  Needed to share this place with everyone. Without it, the place is saved on this device only.
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
               <button onClick={onClose}
