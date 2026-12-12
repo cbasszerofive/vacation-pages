@@ -243,6 +243,23 @@ function saveAdditions(additions) {
   try { localStorage.setItem(ADDITIONS_KEY, JSON.stringify(additions)); } catch { /* ignore */ }
 }
 
+/**
+ * The shared file plus anything saved on this device that it doesn't have yet
+ * (added without a GitHub token, or when the push failed). Replacing local
+ * additions with the shared file would silently drop those.
+ */
+function mergeAdditions(shared, local) {
+  const key = e => `${e.name}|${e.address}`;
+  const merge = (fromShared = [], fromLocal = []) => {
+    const seen = new Set(fromShared.map(key));
+    return [...fromShared, ...fromLocal.filter(e => !seen.has(key(e)))];
+  };
+  return {
+    places: merge(shared.places, local.places),
+    restaurants: merge(shared.restaurants, local.restaurants),
+  };
+}
+
 const GH_REPO = "cbasszerofive/vacation-pages";
 const GH_ADDITIONS_PATH = "public/additions.json";
 const GH_RAW_URL = `https://raw.githubusercontent.com/${GH_REPO}/main/${GH_ADDITIONS_PATH}`;
@@ -320,8 +337,6 @@ function AddPlaceModal({ onClose, onAdd }) {
   const [apiKey, setApiKey] = useState(loadApiKey);
   const [showKey, setShowKey] = useState(false);
   const [ghToken, setGhToken] = useState(loadGithubToken);
-  // Decided once when the form opens, so the field doesn't vanish mid-typing.
-  const [askGhToken] = useState(() => !loadGithubToken());
 
   const saveKey = v => {
     setApiKey(v);
@@ -515,16 +530,15 @@ function AddPlaceModal({ onClose, onAdd }) {
               ))}
             </div>
 
-            {askGhToken && (
-              <div style={{ marginTop: 14 }}>
-                <span style={labelStyle}>GitHub token (stored only in this browser)</span>
-                <input type="password" placeholder="Optional" value={ghToken} onChange={e => saveGhToken(e.target.value)}
-                  style={{ ...fieldStyle, background: "#fff" }} />
-                <div style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
-                  Needed to share this place with everyone. Without it, the place is saved on this device only.
-                </div>
+            {/* Always shown, so a wrong or expired token can be replaced or cleared. */}
+            <div style={{ marginTop: 14 }}>
+              <span style={labelStyle}>GitHub token (stored only in this browser)</span>
+              <input type="password" placeholder="Optional" value={ghToken} onChange={e => saveGhToken(e.target.value)}
+                style={{ ...fieldStyle, background: "#fff" }} />
+              <div style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
+                Needed to share this place with everyone. Without it, the place is saved on this device only.
               </div>
-            )}
+            </div>
 
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
               <button onClick={onClose}
@@ -563,9 +577,10 @@ export default function TripPlanner() {
   useEffect(() => {
     fetchSharedAdditions().then(shared => {
       if (!shared) return;
-      saveAdditions(shared);
-      setPlaces([...INITIAL_PLACES, ...shared.places].sort((a, b) => a.minutes - b.minutes));
-      setRestaurants([...INITIAL_RESTAURANTS, ...shared.restaurants].sort((a, b) => a.minutes - b.minutes));
+      const merged = mergeAdditions(shared, loadAdditions());
+      saveAdditions(merged);
+      setPlaces([...INITIAL_PLACES, ...merged.places].sort((a, b) => a.minutes - b.minutes));
+      setRestaurants([...INITIAL_RESTAURANTS, ...merged.restaurants].sort((a, b) => a.minutes - b.minutes));
     });
   }, []);
 
